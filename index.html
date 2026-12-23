@@ -1,0 +1,82 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#080912"><title>Enviar códigos · VeXora Gaming</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#281b48,transparent 60%),#080912;color:#f9f8ff;font:16px/1.45 system-ui;min-height:100vh}main{width:min(94%,580px);margin:auto;padding:28px 0}header,.row{display:flex;align-items:center;gap:10px;justify-content:space-between}header{justify-content:flex-start}img{border-radius:16px}strong{font-size:18px}small,label,p{color:#c5c3da}small{display:block;overflow-wrap:anywhere}form{background:#131424;border:1px solid #34334b;border-radius:23px;padding:clamp(16px,5vw,30px);margin:20px 0}h1{font-size:26px;margin:0 0 20px}label{display:block;margin:16px 0;font-size:14px}button,input,select{font:inherit;font-size:16px;color:white;border-radius:11px;min-width:0;padding:13px;border:1px solid #42415e}input,select{background:#0a0a16;width:100%;display:block;margin-top:6px}input:focus,select:focus{outline:2px solid #b782ff}button{cursor:pointer;font-weight:650;background:#7135dc;width:100%}button:disabled{opacity:.5;cursor:default}.alt{background:#25233e;font-size:14px}#exit{width:auto;margin-left:auto}#fields .row{margin:10px 0}#fields input{font-family:monospace;margin:0}#fields button{width:46px;flex:none}#count,#status{color:#87e6ff}#warning{color:#ffd182}#status,#warning{overflow-wrap:anywhere}#submit{margin-top:18px}#status:empty,#warning:empty{display:none}[hidden]{display:none!important}
+</style></head><body><main>
+<header><img id="logo" alt="" width="68" height="68"><div><strong>VeXora Gaming</strong><small>noreply@gift.vxra.de</small></div><button id="exit" hidden class="alt">Salir</button></header>
+<form id="login"><h1>Acceso privado</h1><label>Clave de administrador<input type="password" id="key" required autocomplete="current-password"></label><button>Entrar</button></form>
+<form id="order" hidden autocomplete="off"><h1>Enviar códigos</h1>
+<label>Correo del cliente<input type="email" required maxlength="254" id="to" placeholder="cliente@correo.com"></label>
+<label>Nombre del cliente · Opcional<input id="customer" maxlength="50" placeholder="Nombre"></label>
+<label>Plataforma<select id="product" required><option value="">Elige una plataforma</option></select></label>
+<div class="row"><strong>Códigos del pedido</strong><small id="count"></small></div>
+<small>Agrega un campo por código o pega una lista con un código por línea.</small>
+<div id="fields"></div><button class="alt" type="button" id="add">＋ Agregar otro código</button>
+<p id="warning" role="alert"></p><button id="submit">Enviar correo</button>
+</form><p id="status" role="status"></p></main>
+<script src="correo.js"></script><script>
+const el=id=>document.getElementById(id),fields=el('fields'),order=el('order'),product=el('product')
+let secret='',previous='',busy=false
+el('logo').src='data:image/jpeg;base64,'+giftLogo
+for(const [name,data] of Object.entries(giftCatalog))product.add(new Option(name+(data[3]?' · USA':''),name))
+const inputs=()=>Array.from(fields.querySelectorAll('input'))
+const codes=()=>inputs().map(x=>x.value.trim()).filter(Boolean)
+function check(){
+ const list=codes(),n=list.length
+ el('count').textContent=n+' / 50'
+ el('add').disabled=fields.children.length>=50
+ el('submit').textContent=n?'Enviar '+n+(n===1?' código':' códigos')+' por correo':'Enviar correo'
+ el('warning').textContent=''
+ if(n&&product.value)try{compose([{product:product.value,codes:list}],el('customer').value.trim())}catch(e){el('warning').textContent=e.message}
+ el('submit').disabled=!n||!product.value||!!el('warning').textContent
+ inputs().forEach((x,i)=>{x.placeholder='Código '+(i+1);x.setAttribute('aria-label',x.placeholder);x.nextElementSibling.setAttribute('aria-label','Quitar código '+(i+1))})
+}
+function add(value='',after=null){
+ if(fields.children.length>=50)return
+ const row=document.createElement('div'),input=document.createElement('input'),remove=document.createElement('button')
+ row.className='row';input.value=value;input.spellcheck=false;input.autocapitalize='off';input.setAttribute('autocorrect','off')
+ remove.type='button';remove.className='alt';remove.textContent='×'
+ remove.onclick=()=>{if(fields.children.length===1)input.value='';else row.remove();check()}
+ input.onpaste=e=>{
+ const lines=e.clipboardData.getData('text/plain').split(/\r\n?|\n/).map(s=>s.trim()).filter(Boolean)
+ if(lines.length<2)return
+ e.preventDefault()
+ if(fields.children.length+lines.length-1>50){el('warning').textContent='No se pegó la lista. Hay espacio para '+(51-fields.children.length)+' códigos en este campo y los nuevos.';return}
+ if(input.value.trim()&&!confirm('¿Sustituir el código de este campo por la lista?'))return
+ input.value=lines.shift();let cursor=row
+ for(const line of lines)cursor=add(line,cursor)
+ check()
+ }
+ row.append(input,remove);if(after)after.after(row);else fields.append(row)
+ return row
+}
+function reset(){order.reset();fields.replaceChildren();previous='';add();check()}
+el('add').onclick=()=>{const row=add();check();row?.firstChild.focus()}
+order.oninput=check
+product.onchange=()=>{
+ if(previous&&previous!==product.value&&codes().length){
+ if(!confirm('Cambiar de plataforma borrará los códigos escritos. ¿Continuar?'))product.value=previous
+ else{fields.replaceChildren();add()}
+ }
+ previous=product.value;check()
+}
+el('exit').onclick=()=>{if(!codes().length||confirm('¿Salir y descartar el pedido?')){secret='';reset();location.reload()}}
+async function request(form,body){
+ if(busy)return
+ busy=true;form.inert=true;el('exit').disabled=true
+ const status=el('status');status.textContent='Procesando…'
+ try{
+ const r=await fetch('/api/gift',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify(body)})
+ const data=await r.json()
+ if(!r.ok){status.textContent=data.error;return}
+ if(body.action==='login'){form.reset();form.hidden=true;order.hidden=false;el('exit').hidden=false;reset();status.textContent='';el('to').focus()}
+ else{reset();status.textContent='Resend aceptó un correo para '+body.to+' con '+body.items[0].codes.length+' código(s).';status.scrollIntoView({block:'center'})}
+ }catch{status.textContent=body.action==='login'?'No se pudo conectar.':'Sin confirmación. Revisa Resend antes de volver a enviar.'}
+ finally{busy=false;form.inert=false;el('exit').disabled=false}
+}
+el('login').onsubmit=e=>{e.preventDefault();if(!busy){secret=el('key').value.trim();request(el('login'),{action:'login'})}}
+order.onsubmit=e=>{
+ e.preventDefault();check();if(busy||el('submit').disabled)return
+ const list=codes(),to=el('to').value.trim(),label=product.selectedOptions[0].text
+ if(confirm('¿Enviar un solo correo a '+to+'?\n'+label+' · '+list.length+(list.length===1?' código':' códigos')))request(order,{action:'send',to,name:el('customer').value.trim(),items:[{product:product.value,codes:list}]})
+}
+</script></body></html>
